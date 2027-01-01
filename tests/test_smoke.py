@@ -75,4 +75,16 @@ with tempfile.TemporaryDirectory() as d:
     assert j.admin_on == ["10.10.11.45"]
     print("reloaded OK: users", len(e2.users), "creds", len(e2.creds))
 
+    print("\n== authed enum + export (mock) ==")
+    c.c_enum(["jdoe", "10.10.11.45"])
+    # authenticated --users lists real users the null/guest round couldn't
+    assert "alex.turner" in {u.username for u in e.users.values()}, list(e.users)
+    from arpeggio.core import export_dir
+    out = export_dir(e)
+    assert (out / "usernames.txt").exists(), "usernames.txt not written"
+    assert (out / "shares-jdoe.txt").exists(), "shares-jdoe.txt not written"
+    names = (out / "usernames.txt").read_text().split()
+    assert "alex.turner" in names, names
+    print("exported:", sorted(p.name for p in out.glob('*.txt')))
+
 print("\nALL OK")

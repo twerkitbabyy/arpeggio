@@ -22,8 +22,8 @@ import argparse
 import shlex
 from pathlib import Path
 
-from .core import Engagement, data_dir, list_engagements
-from .nxcwrap import Runner, recon, auth_ok, parse_pwned
+from .core import Engagement, data_dir, list_engagements, export_dir
+from .nxcwrap import Runner, recon, enum_authed, auth_ok, parse_pwned
 
 try:
     from rich.console import Console as RichConsole
@@ -44,7 +44,7 @@ except ImportError:
 
 COMMANDS = [
     "help", "status", "where", "keep", "engagements", "load", "forget",
-    "target", "recon", "hosts", "users", "creds",
+    "target", "recon", "enum", "hosts", "users", "creds",
     "shares", "groups", "passpol", "add", "spray", "log", "raw",
     "save", "clear", "exit", "quit",
 ]
@@ -59,6 +59,8 @@ Commands:
   forget <name>               delete a saved engagement
   target <ip> [name]          set the active host (and register it)
   recon [ip]                  full null+guest round, SMB+LDAP (active host if no ip)
+  enum <user> [ip]            authenticated --users + --shares with a known cred;
+                              writes usernames.txt and shares-<user>.txt
   hosts                       discovered hosts
   users                       discovered users
   creds                       credentials and where they work
@@ -153,6 +155,7 @@ class Console:
             "forget": self.c_forget,
             "target": self.c_target,
             "recon": self.c_recon,
+            "enum": self.c_enum,
             "hosts": self.c_hosts,
             "users": self.c_users,
             "creds": self.c_creds,
@@ -305,6 +308,52 @@ class Console:
                 f"users: {summary['users']}  shares: {summary['shares']}  groups: {summary['groups']}")
         if self.e.lockout_threshold:
             self.warn(f"HEADS UP before spray: lockout threshold = {self.e.lockout_threshold}")
+
+    def c_enum(self, args):
+        if not args:
+            self.err("usage: enum <user> [ip]  (uses a credential you already have)")
+            return
+        username = args[0]
+        # find a stored credential for that user
+        cred = next((c for c in self.e.creds if c.username.lower() == username.lower()), None)
+        if cred is None:
+            self.err(f"no credential stored for '{username}'. Add one with 'add cred' or 'add hash'")
+            return
+        # pick the host: explicit arg, else where the cred is valid, else active
+        host = (args[1] if len(args) > 1
+                else (cred.valid_on[0] if cred.valid_on else self.active_host))
+        if not host:
+            self.err("no host. Give one: 'enum <user> <ip>', or run spray/target first")
+            return
+        if not self.runner.available:
+            self.err("nxc/netexec not found in PATH. Start with --mock to try the interface.")
+            return
+        self.active_host = host
+        self.p(f"[dim]-- authed enum on {host} as {cred.username} --[/dim]" if _RICH
+               else f"-- authed enum on {host} as {cred.username} --")
+        res = enum_authed(self.e, self.runner, host, cred.username, cred.secret,
+                          cred.kind == "hash",
+                          log=lambda m: self.p(f"[dim]{m}[/dim]" if _RICH else m))
+        if not res["ok"]:
+            self.warn(f"{cred.username} did not authenticate on {host} (or nxc returned nothing)")
+            return
+        self.ok(f"\nFound: {len(res['users'])} users, {len(res['shares'])} shares")
+        # export to .txt only when something was found
+        self._export_enum(cred.username, res)
+
+    def _export_enum(self, username: str, res: dict):
+        safe = username.replace("/", "_").replace("\\", "_").replace(" ", "_")
+        outdir = export_dir(self.e)
+        if res["users"]:
+            p = outdir / "usernames.txt"
+            p.write_text("\n".join(res["users"]) + "\n")
+            self.ok(f"  usernames -> {p}")
+        if res["shares"]:
+            p = outdir / f"shares-{safe}.txt"
+            lines = [f"{s['name']}\t{s['permissions']}\t{s['remark']}".rstrip()
+                     for s in res["shares"]]
+            p.write_text("\n".join(lines) + "\n")
+            self.ok(f"  shares    -> {p}")
 
     def c_hosts(self, _args):
         if not self.e.hosts:

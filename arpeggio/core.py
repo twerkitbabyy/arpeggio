@@ -31,6 +31,23 @@ def data_dir() -> Path:
     return d
 
 
+def export_dir(engagement) -> Path:
+    """
+    Where exported .txt files (usernames, shares) are written.
+
+    A kept engagement gets its own subfolder inside the data folder, so the
+    files never clutter the folder you launch from and never land loose in
+    your home. An in-memory session has nothing on disk, so its exports go
+    to /tmp, which is the right place for throwaway output.
+    """
+    if getattr(engagement, "keep", False) and engagement._path is not None:
+        d = data_dir() / engagement.name
+    else:
+        d = Path("/tmp") / f"arpeggio-{engagement.name}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
 

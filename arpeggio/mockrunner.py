@@ -46,6 +46,17 @@ _RIDBRUTE = _LOGIN_OK + (
     f"{_HOSTLINE}           1105: {DOM.split('.')[0].upper()}\\Domain Admins (SidTypeGroup)\n"
 )
 
+# Authenticated --users (a real cred lists the domain users that null/guest couldn't)
+_USERS_AUTHED = (
+    f"{_HOSTLINE}           [+] {DOM}\\alex.turner:Rock8*** \n"
+    f"{_HOSTLINE}           [*] Enumerated domain user(s)\n"
+    f"{_HOSTLINE}           {DOM}\\Administrator\n"
+    f"{_HOSTLINE}           {DOM}\\alex.turner\n"
+    f"{_HOSTLINE}           {DOM}\\svc_sql\n"
+    f"{_HOSTLINE}           {DOM}\\mscott\n"
+    f"{_HOSTLINE}           {DOM}\\kkane\n"
+)
+
 _GROUPS = _LOGIN_OK + (
     f"{_HOSTLINE}           [+] Enumerated domain group(s)\n"
     f"{_HOSTLINE}           Domain Admins                    membercount: 2\n"
@@ -106,12 +117,14 @@ class MockRunner:
             out = _SPRAY_OK if (user == "jdoe" and secret == "Summer2026!") else _SPRAY_FAIL
             return RawResult(cmd=cmd, returncode=0, output=out)
 
+        authed = bool(secret) and user not in ("", "guest")
         if "--shares" in flags:
             out = _SHARES
         elif "--rid-brute" in flags:
             out = _RIDBRUTE
         elif "--users" in flags:
-            out = _USERS_EMPTY
+            # a real credential lists the users; null/guest comes back empty
+            out = _USERS_AUTHED if authed else _USERS_EMPTY
         elif "--groups" in flags:
             out = _GROUPS
         elif "--pass-pol" in flags:

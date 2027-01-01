@@ -95,7 +95,16 @@ arpeggio> add cred jdoe 'Summer2026!'
 arpeggio> add hash administrator aad3b4...:31d6cfe0d16ae931b73c59d7e0c089c0
 arpeggio> spray all                  # test every cred against every host (smb+winrm)
 arpeggio> creds                      # where they work and where you are admin (Pwn3d)
+arpeggio> enum alex.turner           # authed --users + --shares with that cred;
+                                     # writes usernames.txt and shares-alex.turner.txt
 ```
+
+Once a machine hands you a valid credential, `enum <user>` is the next step:
+it re-runs `--users` and `--shares` **authenticated** with that credential
+(which null/guest usually can't), stores what it finds, and drops a
+`usernames.txt` plus a `shares-<user>.txt` you can feed straight into other
+tools. The files go in the engagement's own folder (`~/.local/share/arpeggio/<name>/`
+when kept, `/tmp` for an in-memory session), never in the folder you launched from.
 
 ### What `recon` does
 

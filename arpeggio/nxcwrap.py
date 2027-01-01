@@ -334,6 +334,47 @@ def recon(engagement, runner: Runner, host: str, log=lambda *_: None,
     return summary
 
 
+def enum_authed(engagement, runner: Runner, host: str, user: str, secret: str,
+                is_hash: bool, log=lambda *_: None) -> dict:
+    """
+    Credentialed enumeration: re-run --users and --shares against `host`
+    authenticated with a credential we already own, to pull more than the
+    null/guest round could. Stores everything in the engagement and also
+    returns the lists found, so the caller can export them to .txt.
+
+    Returns: {"ok": bool, "users": [names], "shares": [{name,permissions,remark}]}
+    """
+    result = {"ok": False, "users": [], "shares": []}
+
+    # --users
+    log(f"[{host}] {user} --users...")
+    res = runner.run("smb", host, user, secret, is_hash, ["--users"])
+    ok = auth_ok(res.output, "SMB")
+    engagement.add_run(host, "SMB", f"{user}:{'hash' if is_hash else 'pass'}",
+                       "--users", " ".join(res.cmd), res.returncode, ok, res.output)
+    if ok:
+        result["ok"] = True
+    for u in parse_users(res.output):
+        u["source"] = f"authed:{user}"
+        engagement.add_user(**u)
+        if u["username"] not in result["users"]:
+            result["users"].append(u["username"])
+
+    # --shares
+    log(f"[{host}] {user} --shares...")
+    res = runner.run("smb", host, user, secret, is_hash, ["--shares"])
+    ok = auth_ok(res.output, "SMB")
+    engagement.add_run(host, "SMB", f"{user}:{'hash' if is_hash else 'pass'}",
+                       "--shares", " ".join(res.cmd), res.returncode, ok, res.output)
+    if ok:
+        result["ok"] = True
+    for s in parse_shares(res.output):
+        engagement.add_share(host, s["name"], s["permissions"], s["remark"])
+        result["shares"].append(s)
+
+    return result
+
+
 def _absorb(engagement, host: str, step: str, output: str, summary: dict):
     """Store into the engagement whatever a given step produced."""
     if step == "shares":
