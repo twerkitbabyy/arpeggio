@@ -46,15 +46,18 @@ _RIDBRUTE = _LOGIN_OK + (
     f"{_HOSTLINE}           1105: {DOM.split('.')[0].upper()}\\Domain Admins (SidTypeGroup)\n"
 )
 
-# Authenticated --users (a real cred lists the domain users that null/guest couldn't)
+# Authenticated --users: the REAL netexec table format (bare usernames,
+# "-Username-" header), which is what a valid cred prints over SMB.
 _USERS_AUTHED = (
     f"{_HOSTLINE}           [+] {DOM}\\alex.turner:Rock8*** \n"
-    f"{_HOSTLINE}           [*] Enumerated domain user(s)\n"
-    f"{_HOSTLINE}           {DOM}\\Administrator\n"
-    f"{_HOSTLINE}           {DOM}\\alex.turner\n"
-    f"{_HOSTLINE}           {DOM}\\svc_sql\n"
-    f"{_HOSTLINE}           {DOM}\\mscott\n"
-    f"{_HOSTLINE}           {DOM}\\kkane\n"
+    f"{_HOSTLINE}           -Username-        -Last PW Set-       -BadPW- -Description-\n"
+    f"{_HOSTLINE}           Administrator     2026-05-09 16:16:34 0       Built-in account for administering the computer/domain\n"
+    f"{_HOSTLINE}           Guest             <never>             0       Built-in account for guest access\n"
+    f"{_HOSTLINE}           krbtgt            2026-05-09 08:41:01 0       Key Distribution Center Service Account\n"
+    f"{_HOSTLINE}           alex.turner       2026-05-09 09:00:08 0\n"
+    f"{_HOSTLINE}           svc_deploy        2026-05-09 09:01:19 0       Deployment service account\n"
+    f"{_HOSTLINE}           mscott            2026-05-09 09:02:53 0\n"
+    f"{_HOSTLINE}           [*] Enumerated 6 local users: {DOM.split('.')[0].upper()}\n"
 )
 
 _GROUPS = _LOGIN_OK + (

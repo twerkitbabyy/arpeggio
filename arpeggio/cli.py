@@ -19,6 +19,7 @@ Inside, type `help`.
 from __future__ import annotations
 
 import argparse
+import json
 import shlex
 from pathlib import Path
 
@@ -49,35 +50,63 @@ COMMANDS = [
     "save", "clear", "exit", "quit",
 ]
 
-HELP = """\
-Commands:
-  status                      quick summary of the engagement
-  where                       paths / whether this session is being saved
-  keep [name]                 keep: from now on the session is saved to disk
-  engagements                 list the saved engagements
-  load <name>                 load a saved engagement
-  forget <name>               delete a saved engagement
-  target <ip> [name]          set the active host (and register it)
-  recon [ip]                  full null+guest round, SMB+LDAP (active host if no ip)
-  enum <user> [ip]            authenticated --users + --shares with a known cred;
-                              writes usernames.txt and shares-<user>.txt
-  hosts                       discovered hosts
-  users                       discovered users
-  creds                       credentials and where they work
-  shares [ip]                 shares (all, or for one host)
-  groups                      domain groups (juicy ones highlighted)
-  passpol                     password policy / lockout threshold
-  add host <ip> [name]        add a host manually
-  add user <user>             add a user manually
-  add cred <user> <pass>      add a credential (password)
-  add hash <user> <hash>      add a credential (NTLM hash)
-  spray [smb|winrm|all]       test EVERY cred against EVERY host
-  log                         nxc commands that were launched
-  raw <id>                    raw output of a command (id from `log`)
-  save                        force a save (it autosaves anyway)
-  clear                       clear the screen
-  exit / quit                 leave
+BANNER = r"""
+ █████╗ ██████╗ ██████╗ ███████╗ ██████╗  ██████╗ ██╗ ██████╗
+██╔══██╗██╔══██╗██╔══██╗██╔════╝██╔════╝ ██╔════╝ ██║██╔═══██╗
+███████║██████╔╝██████╔╝█████╗  ██║  ███╗██║  ███╗██║██║   ██║
+██╔══██║██╔══██╗██╔═══╝ ██╔══╝  ██║   ██║██║   ██║██║██║   ██║
+██║  ██║██║  ██║██║     ███████╗╚██████╔╝╚██████╔╝██║╚██████╔╝
+╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚══════╝ ╚═════╝  ╚═════╝ ╚═╝ ╚═════╝
 """
+
+# The handful of commands worth seeing on launch (the real daily driver).
+KEY_COMMANDS = [
+    ("target <ip>", "set the active host"),
+    ("recon", "null+guest enumeration round (SMB+LDAP)"),
+    ("enum <user>", "authed --users + --shares with a known cred"),
+    ("spray", "test every cred against every host"),
+    ("add cred <user> <pass>", "save a password"),
+    ("add hash <user> <hash>", "save an NTLM hash"),
+]
+
+# Full command reference, grouped so `help` is scannable instead of a flat wall.
+HELP_SECTIONS = [
+    ("recon", [
+        ("target <ip>", "set the active host (and register it)"),
+        ("recon [ip]", "full null+guest round, SMB+LDAP"),
+        ("enum <user> [ip]", "authed --users + --shares (exports to files)"),
+        ("spray [smb|winrm|all]", "test every cred against every host"),
+    ]),
+    ("loot", [
+        ("hosts", "discovered hosts"),
+        ("users", "discovered users"),
+        ("creds", "credentials and where they work"),
+        ("shares [ip]", "shares (all, or for one host)"),
+        ("groups", "domain groups (juicy ones highlighted)"),
+        ("passpol", "password policy / lockout threshold"),
+    ]),
+    ("add", [
+        ("add host <ip> [name]", "add a host manually"),
+        ("add user <user>", "add a user manually"),
+        ("add cred <user> <pass>", "add a credential (password)"),
+        ("add hash <user> <hash>", "add a credential (NTLM hash)"),
+    ]),
+    ("engagement", [
+        ("keep [name]", "from now on the session is saved to disk"),
+        ("engagements", "list the saved engagements"),
+        ("load <name>", "load a saved engagement"),
+        ("forget <name>", "delete a saved engagement"),
+        ("where", "paths / whether this session is being saved"),
+        ("status", "quick summary of the engagement"),
+        ("save", "force a save (it autosaves anyway)"),
+    ]),
+    ("misc", [
+        ("log", "nxc commands that were launched"),
+        ("raw <id>", "raw output of a command (id from `log`)"),
+        ("clear", "clear the screen"),
+        ("exit / quit", "leave"),
+    ]),
+]
 
 JUICY_GROUPS = ("domain admins", "enterprise admins", "administrators",
                 "schema admins", "backup operators", "account operators",
@@ -181,7 +210,29 @@ class Console:
     # ---- commands ----
 
     def c_help(self, _args):
-        self.p(HELP)
+        # width computed from the data, so columns are always aligned
+        width = max(len(cmd) for _s, items in HELP_SECTIONS for cmd, _d in items) + 2
+        for section, items in HELP_SECTIONS:
+            self.p(f"[bold cyan]{section}[/bold cyan]" if _RICH else f"\n{section}")
+            for cmd, desc in items:
+                line = f"  {cmd.ljust(width)}{desc}"
+                self.p(f"  [green]{cmd.ljust(width)}[/green][dim]{desc}[/dim]" if _RICH else line)
+
+    def welcome(self, mock: bool):
+        state = self.e.name + ("" if self.e.keep else "  ·  in memory")
+        if mock:
+            state += "  ·  MOCK"
+        self.p(f"[bold cyan]{BANNER}[/bold cyan]" if _RICH else BANNER)
+        self.p(f"[dim]  AD recon & credential console · built on nxc[/dim]" if _RICH
+               else "  AD recon & credential console · built on nxc")
+        self.p(f"[dim]  {state}[/dim]" if _RICH else f"  {state}")
+        self.p("")
+        width = max(len(c) for c, _d in KEY_COMMANDS) + 2
+        for cmd, desc in KEY_COMMANDS:
+            self.p(f"  [green]{cmd.ljust(width)}[/green][dim]{desc}[/dim]" if _RICH
+                   else f"  {cmd.ljust(width)}{desc}")
+        self.p(f"\n[dim]  'help' for the full list · 'where' to see where it saves[/dim]" if _RICH
+               else "\n  'help' for the full list · 'where' to see where it saves")
 
     def c_status(self, _args):
         self.p(f"[bold]{self.e.name}[/bold]  domain: {self.e.domain or '?'}  "
@@ -338,21 +389,29 @@ class Console:
             self.warn(f"{cred.username} did not authenticate on {host} (or nxc returned nothing)")
             return
         self.ok(f"\nFound: {len(res['users'])} users, {len(res['shares'])} shares")
-        # export to .txt only when something was found
-        self._export_enum(cred.username, res)
+        # export only when something was found
+        self._export_enum(cred.username, host, res)
 
-    def _export_enum(self, username: str, res: dict):
+    def _export_enum(self, username: str, host: str, res: dict):
         safe = username.replace("/", "_").replace("\\", "_").replace(" ", "_")
         outdir = export_dir(self.e)
         if res["users"]:
+            # plain one-per-line list, ready to feed to nxc -u / kerbrute
             p = outdir / "usernames.txt"
             p.write_text("\n".join(res["users"]) + "\n")
             self.ok(f"  usernames -> {p}")
         if res["shares"]:
-            p = outdir / f"shares-{safe}.txt"
-            lines = [f"{s['name']}\t{s['permissions']}\t{s['remark']}".rstrip()
-                     for s in res["shares"]]
-            p.write_text("\n".join(lines) + "\n")
+            # JSON, so `bat`/batcat renders it colourised and it is easy to parse
+            p = outdir / f"shares-{safe}.json"
+            payload = {
+                "host": host,
+                "listed_by": username,
+                "shares": [
+                    {"name": s["name"], "permissions": s["permissions"], "remark": s["remark"]}
+                    for s in res["shares"]
+                ],
+            }
+            p.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
             self.ok(f"  shares    -> {p}")
 
     def c_hosts(self, _args):
@@ -535,11 +594,7 @@ def main():
     if console_path_stem:
         console.asrep_path = dd / f"{console_path_stem}.asrep"
 
-    label = engagement.name + ("" if engagement.keep else " [in memory]")
-    banner = f"arpeggio  |  {label}  |  type 'help' to start"
-    if args.mock:
-        banner += "  [MOCK MODE]"
-    console.p(f"[bold cyan]{banner}[/bold cyan]" if _RICH else banner)
+    console.welcome(args.mock)
     if not console.runner.available and not args.mock:
         console.warn("nxc/netexec not in PATH: recon and spray will not work (install netexec)")
 

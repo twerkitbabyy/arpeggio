@@ -153,20 +153,41 @@ def parse_shares(text: str) -> list[dict]:
 
 
 def parse_users(text: str) -> list[dict]:
-    """Users from `--users`: lines with DOMAIN\\user after the header."""
-    users, started = [], False
+    """
+    Users from `--users`. Handles the two formats netexec actually prints:
+
+    - SMB table:   a "-Username-  -Last PW Set-  -BadPW- -Description-" header,
+                   then one row per user whose first column is a bare username.
+    - DOMAIN\\user: one "domain\\user" per line (LDAP --users, older output),
+                   usually under an "Enumerated domain user(s)" header.
+    """
+    users = []
+    mode = None  # "table" or "backslash"
     for proto, _ip, _n, content in _contents(text):
         if proto not in ("SMB", "LDAP"):
             continue
-        if "enumerated domain user" in content.lower() or "enumerated" in content.lower() and "user" in content.lower():
-            started = True
+        low = content.lower()
+        if "-username-" in low.replace(" ", ""):
+            mode = "table"
             continue
-        if started or "\\" in content:
-            m = re.search(r"([^\s\\]+)\\([^\s]+)", content)
-            if m and not content.lstrip().startswith("["):
-                dom, user = m.group(1), m.group(2)
+        if "enumerated domain user" in low:
+            mode = "backslash"
+            continue
+        c = content.strip()
+        if not c or c.startswith("["):
+            continue
+        if "\\" in c and not c.startswith("-"):
+            # domain\user anywhere on the line
+            m = re.search(r"([^\s\\]+)\\([^\s:]+)", c)
+            if m:
+                user = m.group(2)
                 if user.lower() not in ("permissions", "share"):
-                    users.append({"username": user, "domain": dom, "source": "--users"})
+                    users.append({"username": user, "domain": m.group(1), "source": "--users"})
+        elif mode == "table":
+            # first whitespace-delimited token is the username
+            token = c.split()[0]
+            if token and not token.startswith("-"):
+                users.append({"username": token, "domain": "", "source": "--users"})
     return _dedupe_users(users)
 
 

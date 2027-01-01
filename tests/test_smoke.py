@@ -77,14 +77,19 @@ with tempfile.TemporaryDirectory() as d:
 
     print("\n== authed enum + export (mock) ==")
     c.c_enum(["jdoe", "10.10.11.45"])
-    # authenticated --users lists real users the null/guest round couldn't
-    assert "alex.turner" in {u.username for u in e.users.values()}, list(e.users)
+    # authenticated --users (real netexec table format) must be parsed now
+    found = {u.username for u in e.users.values()}
+    assert "alex.turner" in found and "svc_deploy" in found, found
+    import json as _json
     from arpeggio.core import export_dir
     out = export_dir(e)
     assert (out / "usernames.txt").exists(), "usernames.txt not written"
-    assert (out / "shares-jdoe.txt").exists(), "shares-jdoe.txt not written"
     names = (out / "usernames.txt").read_text().split()
-    assert "alex.turner" in names, names
-    print("exported:", sorted(p.name for p in out.glob('*.txt')))
+    assert "alex.turner" in names and "Administrator" in names, names
+    sj = out / "shares-jdoe.json"
+    assert sj.exists(), "shares-jdoe.json not written"
+    data = _json.loads(sj.read_text())
+    assert data["listed_by"] == "jdoe" and any(s["name"] == "Data" for s in data["shares"]), data
+    print("exported:", sorted(p.name for p in out.glob('*')))
 
 print("\nALL OK")
