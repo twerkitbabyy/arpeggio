@@ -24,7 +24,7 @@ import shlex
 from pathlib import Path
 
 from .core import Engagement, data_dir, list_engagements, export_dir
-from .nxcwrap import Runner, recon, enum_authed, auth_ok, parse_pwned
+from .nxcwrap import Runner, recon, enum_authed, auth_ok, parse_pwned, smb_dump
 
 try:
     from rich.console import Console as RichConsole
@@ -46,7 +46,7 @@ except ImportError:
 COMMANDS = [
     "help", "status", "where", "keep", "engagements", "load", "forget",
     "target", "recon", "enum", "hosts", "users", "creds",
-    "shares", "groups", "passpol", "add", "spray", "log", "raw",
+    "shares", "dump", "groups", "passpol", "add", "spray", "log", "raw",
     "save", "clear", "exit", "quit",
 ]
 
@@ -82,6 +82,7 @@ HELP_SECTIONS = [
         ("users", "discovered users"),
         ("creds", "credentials and where they work"),
         ("shares [ip]", "shares (all, or for one host)"),
+        ("shares dump <share> [user]", "download a readable share to ./shares/<share>/"),
         ("groups", "domain groups (juicy ones highlighted)"),
         ("passpol", "password policy / lockout threshold"),
     ]),
@@ -450,6 +451,8 @@ class Console:
         self._emit(t, rows)
 
     def c_shares(self, args):
+        if args and args[0].lower() == "dump":
+            return self.c_shares_dump(args[1:])
         shares = self.e.shares
         if args:
             shares = [s for s in shares if s.host == args[0]]
@@ -459,6 +462,52 @@ class Console:
         t = self._table("Shares", ["Host", "Share", "Permissions", "Remark"])
         rows = [[s.host, s.name, s.permissions or "-", s.remark or ""] for s in shares]
         self._emit(t, rows)
+
+    def c_shares_dump(self, args):
+        if not args:
+            self.err("usage: shares dump <share> [user]  (downloads a readable share here)")
+            return
+        share_name = args[0]
+        user_arg = args[1] if len(args) > 1 else None
+        # locate the share entry (prefer the active host if it is one of them)
+        matches = [s for s in self.e.shares if s.name.lower() == share_name.lower()]
+        if self.active_host:
+            matches = [s for s in matches if s.host == self.active_host] or matches
+        if not matches:
+            self.err(f"share '{share_name}' not found. Run 'shares' to see what's known")
+            return
+        entry = matches[0]
+        host = entry.host
+        if entry.permissions and "READ" not in entry.permissions.upper():
+            self.warn(f"'{share_name}' is not marked READ ({entry.permissions or 'no perms'}); trying anyway")
+        # pick a credential: the one asked for, else one valid on this host, else the first
+        if user_arg:
+            cred = next((c for c in self.e.creds if c.username.lower() == user_arg.lower()), None)
+        else:
+            cred = next((c for c in self.e.creds if host in c.valid_on), None) or \
+                   (self.e.creds[0] if self.e.creds else None)
+        if cred is None:
+            self.err("no credential to use. Add one with 'add cred' / 'add hash'")
+            return
+        dest = Path.cwd() / "shares" / share_name
+        self.p(f"[dim]-- dumping //{host}/{share_name} as {cred.username} -> {dest} --[/dim]"
+               if _RICH else f"-- dumping //{host}/{share_name} as {cred.username} -> {dest} --")
+        res = smb_dump(host, share_name, cred.username, cred.secret,
+                       cred.kind == "hash", cred.domain, dest)
+        self.e.add_run(host, "SMB", f"{cred.username}:{'hash' if cred.kind == 'hash' else 'pass'}",
+                       f"dump {share_name}", " ".join(res.get("cmd", [])),
+                       res.get("returncode", -1), res.get("ok", False), res.get("output", ""))
+        if res.get("error"):
+            self.err(res["error"])
+            return
+        # count what landed on disk
+        files = [p for p in dest.rglob("*") if p.is_file()]
+        if files:
+            self.ok(f"downloaded {len(files)} files -> {dest}")
+        elif res.get("ok"):
+            self.warn(f"smbclient ran but the share looks empty -> {dest}")
+        else:
+            self.err(f"smbclient failed (see 'raw' / 'log'). Nothing saved. -> {dest}")
 
     def c_groups(self, _args):
         if not self.e.groups:

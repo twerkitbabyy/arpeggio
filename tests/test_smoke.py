@@ -92,4 +92,32 @@ with tempfile.TemporaryDirectory() as d:
     assert data["listed_by"] == "jdoe" and any(s["name"] == "Data" for s in data["shares"]), data
     print("exported:", sorted(p.name for p in out.glob('*')))
 
+    print("\n== shares dump (smbclient command + dir layout) ==")
+    from arpeggio.nxcwrap import build_smbclient_cmd
+    pw = build_smbclient_cmd("10.0.0.1", "Data", "jdoe", "pass", False, "corp")
+    assert pw[:2] == ["smbclient", "//10.0.0.1/Data"] and "-W" in pw and "corp" in pw
+    assert "-U" in pw and "jdoe%pass" in pw and "--pw-nt-hash" not in pw, pw
+    ph = build_smbclient_cmd("10.0.0.1", "Data", "jdoe", "aad3b:31d6", True, "")
+    assert "jdoe%31d6" in ph and "--pw-nt-hash" in ph, ph
+    print("smbclient cmd (pass):", " ".join(pw))
+    print("smbclient cmd (hash):", " ".join(ph))
+
+    # exercise the console path with a fake smbclient that just drops a file
+    import os as _os, arpeggio.cli as _climod
+    def _fake_dump(host, share, user, secret, is_hash, domain, dest, timeout=300):
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "flag.txt").write_text("loot\n")
+        return {"ok": True, "error": None, "cmd": ["smbclient", f"//{host}/{share}"],
+                "output": "getting file flag.txt", "returncode": 0}
+    _climod.smb_dump = _fake_dump
+    cwd0 = _os.getcwd()
+    _os.chdir(d)                      # don't litter the repo
+    try:
+        c.c_shares_dump(["Data"])
+        landed = Path(d) / "shares" / "Data" / "flag.txt"
+        assert landed.exists(), "dump did not create ./shares/Data/flag.txt"
+        print("dumped to:", landed)
+    finally:
+        _os.chdir(cwd0)
+
 print("\nALL OK")

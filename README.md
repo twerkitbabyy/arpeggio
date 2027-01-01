@@ -107,6 +107,12 @@ it re-runs `--users` and `--shares` **authenticated** with that credential
 tools. The files go in the engagement's own folder (`~/.local/share/arpeggio/<name>/`
 when kept, `/tmp` for an in-memory session), never in the folder you launched from.
 
+To pull a readable share whole, `shares dump <share> [user]` runs smbclient with a
+recursive `mget` using a credential you hold (one valid on the host by default, or
+the user you name) and drops everything into `./shares/<share>/` in the folder you
+are working from. This one does write where you launched, on purpose, because it is
+loot you asked to download, not tool state.
+
 ### What `recon` does
 
 On the host:
